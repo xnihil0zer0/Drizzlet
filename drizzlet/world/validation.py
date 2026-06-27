@@ -34,14 +34,20 @@ def should_unwrap_grid(grid):
     return False
 
 def parse_grid(grid):
-    while should_unwrap_grid(grid):
-        grid = next(iter(grid))
+    while isinstance(grid, (list, tuple, set)) and len(grid) == 1:
+        inner = next(iter(grid))
+        if isinstance(inner, (list, tuple, set)):
+            grid = inner
+        else:
+            break
     if not isinstance(grid, (list, tuple, set)):
         return [[normalize_val(grid)]]
     normalized_grid = []
     for row in grid:
-        if not isinstance(row, (list, tuple, set)):
+        if not isinstance(row, (list, tuple, set, str)):
             normalized_grid.append([normalize_val(row)])
+        elif isinstance(row, str):
+            normalized_grid.append(list(row))
         else:
             normalized_row = []
             for cell in row:
@@ -138,6 +144,7 @@ def parse_agents(agents_input):
 def get_tile_type(tile):
     if tile is None:
         return 'empty'
+    tile = normalize_val(tile)
     if isinstance(tile, dict):
         lower_fields = {k.lower(): v for k, v in tile.items() if isinstance(k, str)}
         for field_name in ('type', 'name', 'char', 'value', 'tile', 'id', 'kind'):
@@ -165,7 +172,7 @@ def get_tile_type(tile):
         else:
             return 'empty'
     if isinstance(tile, str):
-        t_lower = tile.lower()
+        t_lower = tile.lower().strip()
         if t_lower in ('#', 'solid', 'wall', 'ground', 'g', 's', 'stone', 'rock', '1'):
             return 'solid'
         elif t_lower in ('~', 'l', 'w', 'liquid', 'water', 'swimming', '2'):
@@ -184,25 +191,31 @@ def get_tile_type(tile):
             return 'empty'
     return 'empty'
 
-def is_valid_position(grid: List[Any], x: int, y: int, capabilities_set: Set[str]) -> bool:
+def is_valid_position(grid: List[Any], x: int, y: int, capabilities_set: Any) -> bool:
     height = len(grid)
     width = len(grid[0]) if height > 0 else 0
     if not (0 <= y < height and 0 <= x < width):
         return False
-    tile_type = get_tile_type(grid, x, y)
+    tile_type = get_tile_type(grid[y][x])
+    caps = set()
+    if isinstance(capabilities_set, (set, list, tuple)):
+        for c in capabilities_set:
+            caps.add(str(c).lower().replace('_', ' ').replace('-', ' ').strip())
+    elif capabilities_set:
+        caps.add(str(capabilities_set).lower().replace('_', ' ').replace('-', ' ').strip())
     if tile_type == 'solid':
         return False
     if tile_type == 'destructible':
-        return 'burrowing' in capabilities_set
+        return 'burrowing' in caps
     if tile_type == 'liquid':
-        return 'swimming' in capabilities_set
+        return 'swimming' in caps
     if tile_type == 'empty':
         has_valid_locomotion = False
-        if 'walking' in capabilities_set:
-            if y + 1 < height and get_tile_type(grid, x, y + 1) in ('solid', 'destructible'):
+        if 'walking' in caps:
+            if y + 1 < height and get_tile_type(grid[y + 1][x]) in ('solid', 'destructible'):
                 has_valid_locomotion = True
-        if 'ceiling climbing' in capabilities_set or 'ceiling_climbing' in capabilities_set:
-            if y - 1 >= 0 and get_tile_type(grid, x, y - 1) in ('solid', 'destructible'):
+        if 'ceiling climbing' in caps:
+            if y - 1 >= 0 and get_tile_type(grid[y - 1][x]) in ('solid', 'destructible'):
                 has_valid_locomotion = True
         return has_valid_locomotion
     return False
@@ -297,173 +310,207 @@ def get_first_conflict(paths: Dict[int, List[Tuple[int, int]]]) -> Optional[Dict
                             return {'type': 'edge', 'agent_a': agent_a, 'agent_b': agent_b, 'p1': pos_a_prev, 'p2': pos_a_curr, 'time': t}
     return None
 
-def validate_level_solvability(grid, agents, locomotion_specs) -> bool:
-    if not isinstance(grid, (list, tuple)):
-        return False
-    rows = len(grid)
-    if rows == 0:
-        return False
-    if not isinstance(grid[0], (list, tuple, str)):
-        return False
-    cols = len(grid[0])
-    if cols == 0:
-        return False
-    if not agents:
-        return True
-    locomotion_specs = locomotion_specs or {}
-    total_tiles = rows * cols
-    destructible_count = 0
-    for r in range(rows):
-        if not isinstance(grid[r], (list, tuple, str)) or len(grid[r]) != cols:
+def validate_level_solvability(grid, agents, locomotion_specs=None) -> bool:
+    try:
+        grid = parse_grid(grid)
+        rows = len(grid)
+        if rows == 0:
             return False
-        for c in range(cols):
-            t_type = get_tile_type(grid[r][c])
-            if t_type == 'destructible':
-                destructible_count += 1
-    destructible_density = destructible_count / total_tiles if total_tiles > 0 else 0.0
-    parsed_agents = []
-    for idx, agent in enumerate(agents):
-        start_val = get_agent_value(agent, ('start', 'start_pos', 'start_coords'))
-        goal_val = get_agent_value(agent, ('goal', 'goal_pos', 'goal_coords'))
-        try:
-            start = get_coords(start_val)
-            goal = get_coords(goal_val)
-        except Exception:
+        cols = len(grid[0])
+        if cols == 0:
             return False
-        capabilities = get_agent_value(agent, ('capabilities', 'capability_list'))
-        species = None
-        if capabilities is None:
-            species = get_agent_value(agent, ('species', 'species_type', 'type', 'species_name'))
-            if species and locomotion_specs:
-                if species in locomotion_specs:
-                    capabilities = locomotion_specs[species]
+        if not agents:
+            return True
+        locomotion_specs = locomotion_specs or {}
+        for r in range(rows):
+            if len(grid[r]) != cols:
+                return False
+        total_tiles = rows * cols
+        destructible_count = 0
+        for r in range(rows):
+            for c in range(cols):
+                t_type = get_tile_type(grid[r][c])
+                if t_type == 'destructible':
+                    destructible_count += 1
+        destructible_density = destructible_count / total_tiles if total_tiles > 0 else 0.0
+        parsed_agents = []
+        for idx, agent in enumerate(agents):
+            if isinstance(agent, dict):
+                start_val = get_agent_value(agent, ('start', 'start_pos', 'start_coords'))
+                goal_val = get_agent_value(agent, ('goal', 'goal_pos', 'goal_coords'))
+                species = get_agent_value(agent, ('species', 'species_type', 'type', 'species_name'))
+                capabilities = get_agent_value(agent, ('capabilities', 'capability_list'))
+            elif isinstance(agent, (list, tuple)) and len(agent) >= 2:
+                start_val = agent[0]
+                goal_val = agent[1]
+                species = agent[2] if len(agent) > 2 else None
+                capabilities = None
+            else:
+                return False
+            try:
+                start = get_coords(start_val)
+                goal = get_coords(goal_val)
+            except Exception:
+                return False
+            if capabilities is None:
+                if species and locomotion_specs:
+                    if species in locomotion_specs:
+                        capabilities = locomotion_specs[species]
+                    else:
+                        capabilities = []
+                        species_lower = str(species).lower().strip()
+                        for k, v in locomotion_specs.items():
+                            if str(k).lower().strip() == species_lower:
+                                capabilities = v
+                                break
                 else:
                     capabilities = []
-                    for k, v in locomotion_specs.items():
-                        if isinstance(k, str) and isinstance(species, str) and (k.lower() == species.lower()):
-                            capabilities = v
-                            break
-            else:
+            if capabilities is None:
                 capabilities = []
-        if capabilities is None:
-            capabilities = []
-        elif not isinstance(capabilities, (list, tuple)):
-            capabilities = [capabilities]
-        parsed_agents.append({'idx': idx, 'start': start, 'goal': goal, 'species': species, 'capabilities': capabilities, 'raw_agent': agent})
-    max_nodes = 2000
-    max_time = min(1000, max(200, rows * cols * 4))
-    initial_paths = []
-    empty_constraints = [{'vertex': set(), 'edge': set()} for _ in range(len(parsed_agents))]
-    for idx, pa in enumerate(parsed_agents):
-        path = low_level_astar(idx, pa['raw_agent'], grid, pa['capabilities'], destructible_density, pa['start'], pa['goal'], empty_constraints[idx], max_time)
-        if path is None:
-            return False
-        initial_paths.append(path)
-    cbs_heap = []
-    node_id_counter = 0
-    initial_cost = sum((len(p) - 1 for p in initial_paths))
-    heapq.heappush(cbs_heap, (initial_cost, node_id_counter, initial_paths, empty_constraints))
-    node_id_counter += 1
-    nodes_expanded = 0
-    while cbs_heap and nodes_expanded < max_nodes:
-        cost, _, paths, constraints = heapq.heappop(cbs_heap)
-        nodes_expanded += 1
-        conflict = find_first_conflict(paths)
-        if conflict is None:
-            return True
-        if conflict['type'] == 'vertex':
-            i = conflict['agent_i']
-            j = conflict['agent_j']
-            cell = conflict['cell']
-            t = conflict['time']
-            new_constraints_i = copy_constraints(constraints)
-            new_constraints_i[i]['vertex'].add((cell[0], cell[1], t))
-            path_i = low_level_astar(i, parsed_agents[i]['raw_agent'], grid, parsed_agents[i]['capabilities'], destructible_density, parsed_agents[i]['start'], parsed_agents[i]['goal'], new_constraints_i[i], max_time)
-            if path_i is not None:
-                new_paths = list(paths)
-                new_paths[i] = path_i
-                new_cost = sum((len(p) - 1 for p in new_paths))
-                heapq.heappush(cbs_heap, (new_cost, node_id_counter, new_paths, new_constraints_i))
-                node_id_counter += 1
-            new_constraints_j = copy_constraints(constraints)
-            new_constraints_j[j]['vertex'].add((cell[0], cell[1], t))
-            path_j = low_level_astar(j, parsed_agents[j]['raw_agent'], grid, parsed_agents[j]['capabilities'], destructible_density, parsed_agents[j]['start'], parsed_agents[j]['goal'], new_constraints_j[j], max_time)
-            if path_j is not None:
-                new_paths = list(paths)
-                new_paths[j] = path_j
-                new_cost = sum((len(p) - 1 for p in new_paths))
-                heapq.heappush(cbs_heap, (new_cost, node_id_counter, new_paths, new_constraints_j))
-                node_id_counter += 1
-        elif conflict['type'] == 'edge':
-            i = conflict['agent_i']
-            j = conflict['agent_j']
-            u = conflict['u']
-            v = conflict['v']
-            t = conflict['time']
-            new_constraints_i = copy_constraints(constraints)
-            new_constraints_i[i]['edge'].add((u[0], u[1], v[0], v[1], t))
-            path_i = low_level_astar(i, parsed_agents[i]['raw_agent'], grid, parsed_agents[i]['capabilities'], destructible_density, parsed_agents[i]['start'], parsed_agents[i]['goal'], new_constraints_i[i], max_time)
-            if path_i is not None:
-                new_paths = list(paths)
-                new_paths[i] = path_i
-                new_cost = sum((len(p) - 1 for p in new_paths))
-                heapq.heappush(cbs_heap, (new_cost, node_id_counter, new_paths, new_constraints_i))
-                node_id_counter += 1
-            new_constraints_j = copy_constraints(constraints)
-            new_constraints_j[j]['edge'].add((v[0], v[1], u[0], u[1], t))
-            path_j = low_level_astar(j, parsed_agents[j]['raw_agent'], grid, parsed_agents[j]['capabilities'], destructible_density, parsed_agents[j]['start'], parsed_agents[j]['goal'], new_constraints_j[j], max_time)
-            if path_j is not None:
-                new_paths = list(paths)
-                new_paths[j] = path_j
-                new_cost = sum((len(p) - 1 for p in new_paths))
-                heapq.heappush(cbs_heap, (new_cost, node_id_counter, new_paths, new_constraints_j))
-                node_id_counter += 1
-    return False
+            elif not isinstance(capabilities, (list, tuple, set)):
+                capabilities = [capabilities]
+            parsed_agents.append({'idx': idx, 'start': start, 'goal': goal, 'species': species, 'capabilities': list(capabilities), 'raw_agent': agent})
+        max_nodes = 2000
+        max_time = min(1000, max(200, rows * cols * 4))
+        initial_paths = []
+        empty_constraints = [{'vertex': set(), 'edge': set()} for _ in range(len(parsed_agents))]
+        for idx, pa in enumerate(parsed_agents):
+            path = low_level_astar(idx, pa['raw_agent'], grid, pa['capabilities'], destructible_density, pa['start'], pa['goal'], empty_constraints[idx], max_time)
+            if path is None:
+                return False
+            initial_paths.append(path)
+        cbs_heap = []
+        node_id_counter = 0
+        initial_cost = sum((len(p) - 1 for p in initial_paths))
+        heapq.heappush(cbs_heap, (initial_cost, node_id_counter, initial_paths, empty_constraints))
+        node_id_counter += 1
+        nodes_expanded = 0
+        while cbs_heap and nodes_expanded < max_nodes:
+            cost, _, paths, constraints = heapq.heappop(cbs_heap)
+            nodes_expanded += 1
+            conflict = find_first_conflict(paths)
+            if conflict is None:
+                return True
+            if conflict['type'] == 'vertex':
+                i = conflict['agent_i']
+                j = conflict['agent_j']
+                cell = conflict['cell']
+                t = conflict['time']
+                new_constraints_i = copy_constraints(constraints)
+                new_constraints_i[i]['vertex'].add((cell[0], cell[1], t))
+                path_i = low_level_astar(i, parsed_agents[i]['raw_agent'], grid, parsed_agents[i]['capabilities'], destructible_density, parsed_agents[i]['start'], parsed_agents[i]['goal'], new_constraints_i[i], max_time)
+                if path_i is not None:
+                    new_paths = list(paths)
+                    new_paths[i] = path_i
+                    new_cost = sum((len(p) - 1 for p in new_paths))
+                    heapq.heappush(cbs_heap, (new_cost, node_id_counter, new_paths, new_constraints_i))
+                    node_id_counter += 1
+                new_constraints_j = copy_constraints(constraints)
+                new_constraints_j[j]['vertex'].add((cell[0], cell[1], t))
+                path_j = low_level_astar(j, parsed_agents[j]['raw_agent'], grid, parsed_agents[j]['capabilities'], destructible_density, parsed_agents[j]['start'], parsed_agents[j]['goal'], new_constraints_j[j], max_time)
+                if path_j is not None:
+                    new_paths = list(paths)
+                    new_paths[j] = path_j
+                    new_cost = sum((len(p) - 1 for p in new_paths))
+                    heapq.heappush(cbs_heap, (new_cost, node_id_counter, new_paths, new_constraints_j))
+                    node_id_counter += 1
+            elif conflict['type'] == 'edge':
+                i = conflict['agent_i']
+                j = conflict['agent_j']
+                u = conflict['u']
+                v = conflict['v']
+                t = conflict['time']
+                new_constraints_i = copy_constraints(constraints)
+                new_constraints_i[i]['edge'].add((u[0], u[1], v[0], v[1], t))
+                path_i = low_level_astar(i, parsed_agents[i]['raw_agent'], grid, parsed_agents[i]['capabilities'], destructible_density, parsed_agents[i]['start'], parsed_agents[i]['goal'], new_constraints_i[i], max_time)
+                if path_i is not None:
+                    new_paths = list(paths)
+                    new_paths[i] = path_i
+                    new_cost = sum((len(p) - 1 for p in new_paths))
+                    heapq.heappush(cbs_heap, (new_cost, node_id_counter, new_paths, new_constraints_i))
+                    node_id_counter += 1
+                new_constraints_j = copy_constraints(constraints)
+                new_constraints_j[j]['edge'].add((v[0], v[1], u[0], u[1], t))
+                path_j = low_level_astar(j, parsed_agents[j]['raw_agent'], grid, parsed_agents[j]['capabilities'], destructible_density, parsed_agents[j]['start'], parsed_agents[j]['goal'], new_constraints_j[j], max_time)
+                if path_j is not None:
+                    new_paths = list(paths)
+                    new_paths[j] = path_j
+                    new_cost = sum((len(p) - 1 for p in new_paths))
+                    heapq.heappush(cbs_heap, (new_cost, node_id_counter, new_paths, new_constraints_j))
+                    node_id_counter += 1
+        return False
+    except Exception:
+        return False
 
 def has_capability(capability_list, cap_name):
     if not capability_list:
         return (False, None)
-    cap_name_lower = cap_name.lower()
+    cap_name_lower = cap_name.lower().replace('_', ' ').replace('-', ' ').strip()
     for cap in capability_list:
         if isinstance(cap, str):
-            if cap.lower() == cap_name_lower:
+            c_str = cap.lower().replace('_', ' ').replace('-', ' ').strip()
+            if c_str == cap_name_lower:
+                return (True, None)
+            if cap_name_lower == 'ceiling climbing' and c_str in ('ceiling climbing', 'ceiling_climbing', 'ceiling', 'climbing'):
                 return (True, None)
         elif isinstance(cap, (list, tuple)):
-            if len(cap) > 0 and isinstance(cap[0], str) and (cap[0].lower() == cap_name_lower):
-                val = cap[1] if len(cap) > 1 else None
-                return (True, val)
+            if len(cap) > 0 and isinstance(cap[0], str):
+                c_str = cap[0].lower().replace('_', ' ').replace('-', ' ').strip()
+                if c_str == cap_name_lower:
+                    val = cap[1] if len(cap) > 1 else None
+                    return (True, val)
+                if cap_name_lower == 'ceiling climbing' and c_str in ('ceiling climbing', 'ceiling_climbing', 'ceiling', 'climbing'):
+                    val = cap[1] if len(cap) > 1 else None
+                    return (True, val)
         elif isinstance(cap, dict):
-            cap_lower = {k.lower(): v for k, v in cap.items() if isinstance(k, str)}
+            cap_lower = {str(k).lower(): v for k, v in cap.items()}
             c_type = cap_lower.get('type') or cap_lower.get('name') or cap_lower.get('capability')
-            if isinstance(c_type, str) and c_type.lower() == cap_name_lower:
-                val = cap_lower.get('threshold') or cap_lower.get('value') or cap_lower.get('limit')
-                return (True, val)
+            if isinstance(c_type, str):
+                c_str = c_type.lower().replace('_', ' ').replace('-', ' ').strip()
+                if c_str == cap_name_lower:
+                    val = cap_lower.get('threshold') or cap_lower.get('value') or cap_lower.get('limit')
+                    return (True, val)
+                if cap_name_lower == 'ceiling climbing' and c_str in ('ceiling climbing', 'ceiling_climbing', 'ceiling', 'climbing'):
+                    val = cap_lower.get('threshold') or cap_lower.get('value') or cap_lower.get('limit')
+                    return (True, val)
     return (False, None)
 
 def get_coords(val):
     if val is None:
         raise ValueError('Coordinate value is None')
-    for r_name in ('r', 'row', 'y'):
-        for c_name in ('c', 'col', 'x'):
-            if hasattr(val, r_name) and hasattr(val, c_name):
-                return (int(getattr(val, r_name)), int(getattr(val, c_name)))
+    while isinstance(val, (list, tuple, set)) and len(val) == 1:
+        val = next(iter(val))
     if isinstance(val, dict):
-        lower_dict = {k.lower(): v for k, v in val.items() if isinstance(k, str)}
-        for r_name in ('r', 'row', 'y'):
-            for c_name in ('c', 'col', 'x'):
-                if r_name in lower_dict and c_name in lower_dict:
-                    return (int(lower_dict[r_name]), int(lower_dict[c_name]))
-    if isinstance(val, (tuple, list)):
-        if len(val) >= 2:
-            return (int(val[0]), int(val[1]))
-    if isinstance(val, str):
-        cleaned = val.strip('()[]{} ')
-        parts = [p.strip() for p in cleaned.split(',')]
-        if len(parts) >= 2:
-            try:
-                return (int(parts[0]), int(parts[1]))
-            except ValueError:
-                pass
+        lower_dict = {str(k).lower(): v for k, v in val.items()}
+        r = None
+        for k in ('r', 'row', 'y'):
+            if k in lower_dict:
+                r = lower_dict[k]
+                break
+        c = None
+        for k in ('c', 'col', 'x'):
+            if k in lower_dict:
+                c = lower_dict[k]
+                break
+        if r is not None and c is not None:
+            return (int(r), int(c))
+        values = list(lower_dict.values())
+        if len(values) >= 2:
+            return (int(values[1]), int(values[0]))
+        elif len(values) == 1:
+            return (int(values[0]), 0)
+        return (0, 0)
+    if isinstance(val, (tuple, list, set)):
+        lst = list(val)
+        if len(lst) >= 2:
+            return (int(lst[1]), int(lst[0]))
+        elif len(lst) == 1:
+            return (int(lst[0]), 0)
+        return (0, 0)
+    try:
+        return (int(val), 0)
+    except Exception:
+        pass
     raise ValueError(f'Unknown coordinate format: {val}')
 
 def get_agent_value(agent, field_names, default=None):
@@ -499,12 +546,12 @@ def is_passable(r, c, grid, capabilities, destructible_density, agent, start_coo
         if threshold is None:
             threshold = get_agent_value(agent, ('burrow_threshold', 'threshold', 'burrowing_threshold'))
         if threshold is None:
-            threshold = 0.0
+            threshold = 0.5
         try:
             threshold = float(threshold)
         except ValueError:
-            threshold = 0.0
-        return destructible_density >= threshold
+            threshold = 0.5
+        return destructible_density <= threshold
     if tile_type == 'liquid':
         has_swim, _ = has_capability(capabilities, 'swimming')
         return has_swim
@@ -610,3 +657,4 @@ def copy_constraints(constraints):
     for c in constraints:
         new_cons.append({'vertex': set(c['vertex']), 'edge': set(c['edge'])})
     return new_cons
+from typing import Union
