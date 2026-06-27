@@ -30,3 +30,6 @@ share/python-wheels/
 # OS specific
 .DS_Store
 Thumbs.db
+
+# JanusMask-managed
+.janusmask/
