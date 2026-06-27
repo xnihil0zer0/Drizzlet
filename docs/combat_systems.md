@@ -1,6 +1,6 @@
 # Drizzlet: Combat, Interactables, and Survival Systems Design Document
 **Document Reference:** DD-CSS-001  
-**Status:** DRAFT (System Specifications)  
+**Status:** APPROVED (System Specifications Expansion)  
 **Target Architecture:** Unity / custom 2D Physics Engine (Fixed-update cycle, ECS/OOP hybrid)
 
 ---
@@ -11,455 +11,360 @@
 ### Core Design Pillars
 1. **Physical Materiality:** Every entity, item, and hazard occupies a rigid body state. Combat is not calculated via abstract hitboxes and static damage values; it is determined by kinetic energy, surface friction, angle of attack, and soft-body deformation.
 2. **Ecological Coherence:** Creatures behave according to biological needs (hunger, fear, territoriality, weather avoidance). The player is not the center of the universe, but another organism occupying a mid-tier niche in the food web.
-3. **Sensory-Driven Gameplay:** Information is conveyed through dielectric cues—audio cues, light emissions, character animation postures, and screen-space weather effects—rather than traditional HUD overlays.
+3. **Sensory-Driven Gameplay:** Information is conveyed through diegetic and dielectric cues—audio cues, light emissions, character animation postures, and screen-space weather effects—rather than traditional HUD overlays.
 
 ---
 
-## 2. Physics-Based Combat & Physiology
+## 2. Physiology-Based Sensory Interfaces & Dielectric Indicators
+Traditional head-up displays (HUDs) are entirely omitted from *Drizzlet*. The state of the player and other organisms is read directly from their physiological and electrical interactions with the environment.
+
+### 2.1 Biological Permittivity & Moisture-Dependent Conductivity
+A creature's skin, membrane, and outer lipid layers act as a dynamic dielectric capacitor. Because water has a high relative permittivity ($\epsilon_{H2O} \approx 80$) compared to dry epidermal keratin ($\epsilon_{dry} \approx 2.5$) and air ($\epsilon_{air} \approx 1$), the bulk relative permittivity $\epsilon_r$ of the organism's outer boundary is modeled as a function of its volumetric moisture fraction $\theta_w \in [0, 1]$:
+$$\epsilon_r(\theta_w) = \theta_w \cdot \epsilon_{H2O} + (1 - \theta_w) \cdot \epsilon_{dry}$$
+
+The electrical conductivity of the skin ($\sigma_s$, in Siemens per meter) increases exponentially as moisture and metabolic electrolytes accumulate on the surface:
+$$\sigma_s = \sigma_0 \cdot e^{\beta_w \cdot \theta_w} + \sigma_{ion}$$
+Where:
+*   $\sigma_0$ is the baseline dry skin conductivity ($10^{-6} \text{ S/m}$).
+*   $\beta_w \approx 4.5$ is the moisture sensitivity constant.
+*   $\sigma_{ion}$ is the ionic conductivity contributed by sweat/exudate, directly proportional to metabolic activity and muscle fatigue: $\sigma_{ion} = \kappa \cdot \int (P_{activity} - P_{rest}) dt$.
+
+### 2.2 Electrostatic Accumulation & Dielectric Breakdown
+As a creature moves, friction against dry wind or foliage generates static charge $Q$. The accumulation of charge follows:
+$$\frac{dQ}{dt} = I_{friction} - \sigma_s \cdot \oint_{surface} \vec{E} \cdot d\vec{A}$$
+Where $\vec{E}$ is the electric field at the skin boundary.
+*   **Static Insulator State (Dry):** When $\theta_w < 0.15$, the low skin conductivity prevents charge from dissipating. The creature accumulates a high static potential $V = Q/C$. When this potential exceeds the dielectric breakdown threshold of the surrounding air layer ($E_{crit}$), micro-discharges occur:
+    $$E_{crit} = E_0 \cdot \left(1 - \theta_w \cdot 0.85\right)$$
+    Where $E_0 = 3 \times 10^6 \text{ V/m}$. These micro-discharges appear as visual sparks (coronal glow) and generate acoustic snaps that alert predators.
+*   **Conductor State (Wet):** When $\theta_w \ge 0.50$, the high surface conductivity $\sigma_s$ instantly dissipates static charges. However, it renders the creature highly vulnerable to external electric strikes, as currents bypass the protective skin resistance and run through internal vascular paths, multiplying stun durations.
+
+### 2.3 Bioluminescent Membrane Readout (Diegetic UI)
+The player character possesses bioluminescent skin channels whose light output $I_{light}$ is coupled to their dielectric loss tangent $\tan\delta$ and core metabolic status:
+$$\tan\delta = \frac{\sigma_s}{\omega \cdot \epsilon_0 \cdot \epsilon_r}$$
+Where $\omega$ is the internal bio-electric oscillation frequency ($\approx 200 \text{ Hz}$).
+*   **Stamina/Fatigue:** Low loss tangent (high hydration, low lactic acid) results in a steady, calming cyan glow.
+*   **Acid/Toxicity:** Chemical absorption of toxins shifts the emission wavelength toward yellow-green: $\lambda_{emit} = \lambda_0 + \Delta \lambda_{tox} \cdot P_c$.
+*   **Low Health/Shock:** Internal blood pressure loss decreases cellular ATP, causing the luminescence to sputter and fade:
+    $$I_{light}(t) = I_{max} \cdot \left(\frac{P_{blood}}{P_{nominal}}\right) \cdot \sin^2\left(\phi(t)\right)$$
+
+---
+
+## 3. Viscoelastic Soft-Body Damage, Hemorrhage, and Skeletal Stress
+Instead of hitboxes subtracting flat health points, damage in *Drizzlet* simulates material deformation, fluid mechanics, and structural failure.
+
+### 3.1 Viscoelastic Tissue Deformation
+Soft tissues (skin, fat, muscle) are simulated as a Kelvin-Voigt viscoelastic material. The mechanical stress $\sigma(t)$ in response to impact strain $\epsilon(t)$ is:
+$$\sigma(t) = E_{elastic} \cdot \epsilon(t) + \eta_{viscous} \cdot \frac{d\epsilon}{dt}$$
+Where:
+*   $E_{elastic}$ is the elastic Young's Modulus of the hit tissue (e.g., Muscle $\approx 100 \text{ kPa}$, Skin $\approx 1.2 \text{ MPa}$).
+*   $\eta_{viscous}$ is the tissue viscosity ($10-50 \text{ kPa}\cdot\text{s}$).
+
+If the localized stress exceeds the ultimate tensile strength of the tissue ($\sigma(t) > \sigma_{UTS}$), a permanent tear occurs, spawning a bleeding wound.
 
 ```mermaid
 flowchart TD
-    A[Throw Input] --> B[Calculate Throw Velocity & Mass]
-    B --> C[RigidBody2D Trajectory Simulation]
-    C --> D{Collision Event}
-    D -->|Impact Angle & Velocity| E[Calculate Penetration Depth]
-    D -->|Friction & Angle| F[Deflect / Bounce]
-    E --> G[Apply Kinetic Damage]
-    E --> H[Instantiate DistanceJoint2D Pin]
+    A[Kinetic Impact] --> B[Calculate Strain & Stress]
+    B --> C{Stress > Yield Strength?}
+    C -->|No| D[Elastic Recovery / Bruising]
+    C -->|Yes| E[Plastic Deformation / Tissue Tearing]
+    E --> F[Calculate Wound Area]
+    F --> G[Hemorrhage Rate Calculation]
+    G --> H[Systemic Oxygen Depletion]
+    H --> I[Motor Power Loss & Collapse]
 ```
 
-### 2.1 Physics-Based Combat & Throwing
-All projectiles and physical strikes utilize rigid-body simulation. Damage is computed dynamically at the point of contact.
+### 3.2 Ballistic Penetration & Cavitation
+Projectiles (spears, teeth, spikes) that impact the body create a permanent cavity volume ($V_{cavity}$) and temporary cavitation. The penetration depth $z_{pen}$ is computed by integrating the deceleration force:
+$$m_p \frac{dv_p}{dt} = -A_p(z) \cdot \left( \frac{1}{2} C_d \rho_{tissue} v_p^2 + \sigma_{yield} \right)$$
+Where:
+*   $A_p(z)$ is the cross-sectional area of the projectile.
+*   $C_d$ is the drag coefficient of the projectile in tissue.
+*   $\sigma_{yield}$ is the dynamic yield strength of the muscle layer.
 
-#### Mathematical Foundation of Damage & Penetration
-Let $m_p$ be the mass of the projectile, $\vec{v}_p$ be the velocity vector at the moment of impact, and $\vec{v}_t$ be the velocity vector of the target.
-The relative velocity vector is:
-$$\vec{v}_{rel} = \vec{v}_p - \vec{v}_t$$
+The permanent cavity volume is:
+$$V_{cavity} = \int_{0}^{z_{pen}} A_p(z) dz$$
+This volume directly dictates the initial wound area $A_{wound}$ used for hemorrhage calculations.
 
-The kinetic energy ($E_k$) available at impact is:
-$$E_k = \frac{1}{2} m_p \|\vec{v}_{rel}\|^2$$
+### 3.3 Hemorrhage Dynamics & Systemic Shock
+Blood flow rate out of the body ($\Phi_b$, in $\text{m}^3\text{/s}$) is modeled using Torricelli's law modified for blood viscosity and blood pressure:
+$$\Phi_b(t) = C_{discharge} \cdot A_{wound}(t) \cdot \sqrt{\frac{2(P_{arterial} - P_{ambient})}{\rho_{blood}}}$$
+Where:
+*   $P_{arterial}$ is the system's blood pressure, which decreases as blood volume $V_{blood}$ drops:
+    $$P_{arterial}(t) = P_{base} \cdot \left(\frac{V_{blood}(t)}{V_{nominal}}\right)^\gamma$$
+*   If $V_{blood}(t) < 0.70 \cdot V_{nominal}$, the organism enters hypovolemic shock: all motor forces are scaled by a fatigue multiplier $\psi_{shock} \to 0$, switching the rigid body to a semi-ragdoll state.
 
-The effective penetration energy ($E_{pen}$) depends on the impact angle $\theta$ (the angle between the projectile's forward vector and the surface normal of the collision point):
-$$E_{pen} = E_k \cdot \cos(\theta)$$
-
-Whether a projectile deflects or penetrates is determined by the target's armor thickness ($T_a$) and structural integrity coefficient ($\mu_s$):
-$$\text{If } E_{pen} < T_a \cdot \mu_s \implies \text{Deflection (Elastic Collision)}$$
-$$\text{If } E_{pen} \ge T_a \cdot \mu_s \implies \text{Penetration (Inelastic Collision & Joint Binding)}$$
-
-In the case of deflection, a standard elastic bounce is calculated with a restitution coefficient $e$ based on material properties:
-$$\vec{v}'_{rel} = \vec{v}_{rel} - (1 + e)(\vec{v}_{rel} \cdot \hat{n})\hat{n}$$
-
-In the case of penetration, the projectile embeds itself into the target body. A `DistanceJoint2D` is dynamically created between the projectile's `Rigidbody2D` and the hit bone of the target's ragdoll system, transfering $100\%$ of momentum and causing a physical drag penalty.
-
-#### Throwing Mechanics & Momentum Transfer
-Throwing is influenced by player momentum, wind velocity ($\vec{w}$), and fluid resistance (rain density/air drag).
-The final launch velocity ($\vec{v}_{launch}$) of a thrown object is:
-$$\vec{v}_{launch} = \vec{v}_{base\_throw} + \alpha \cdot \vec{v}_{player}$$
-Where $\alpha \in [0.5, 1.2]$ is the momentum transfer coefficient, varying based on player movement states (running, sliding, or jumping).
-
-*   **Slide Throw (Boosted):** Sliding transfers maximum forward momentum ($\alpha = 1.2$), aligning the throw vector close to the ground plane, enabling high-velocity, low-profile attacks.
-*   **Aerial Throw:** Throwing mid-air applies an equal and opposite force to the player, causing minor recoil that can be used to tweak aerial trajectories.
+### 3.4 Skeletal Stress & Fracture Mechanics
+Skeletal elements are modeled as rigid beams. Heavy impacts (e.g., falling from heights, strikes from massive creatures) generate bending moments and shear stresses. The stress $\sigma_b$ on a skeletal bone of radius $r$ under a bending torque $M$ is:
+$$\sigma_b = \frac{M \cdot r}{I_{area}}$$
+Where $I_{area} = \frac{\pi}{4} r^4$ is the area moment of inertia.
+If $\sigma_b > \sigma_{fracture}$ (where $\sigma_{fracture} \approx 120 \text{ MPa}$ for bone), a fracture event occurs:
+1. The bone joint loses all motor torques ($\tau_{motor} = 0$).
+2. The limb colliders are detached from the muscles and undergo free joint rotation.
+3. Every movement attempt of the fractured limb triggers severe systemic pain, generating an electrical feedback peak that instantly depletes stamina and triggers muscle spasms.
 
 ---
 
-### 2.2 Biting & Latching Mechanics
-Predator-prey interactions and player melee attacks rely on the **Latching System**. Instead of a static attack animation, a bite triggers a physical grab.
+## 4. Advanced Physics-Based Traversal & Tactical Projectiles
 
-#### Bite Logic and Joints
-When a bite hitbox (typically a mouth sensor attached to a skeletal joint) intersects with a target's collider and the input trigger is held:
-1. A collision check identifies the specific bone/sprite boundary.
-2. A `HingeJoint2D` or `SpringJoint2D` is instantiated at the contact point.
-3. The biter's mass is added to the victim's local load, dragging down their speed and jumping capability.
+### 4.1 Resonant Piezoelectric Harpoon
+Replaces bone and electric spears. The harpoon utilizes a lead zirconate titanate (PZT) crystal stack housed behind a tungsten penetrator tip.
 
-#### Tear Mechanics & Escape
-To break a latch, the victim must execute rapid directional inputs (wiggly movements) or strike the attacker. 
-*   **Wiggle Force:** Each rapid input reversal generates an impulse force:
-    $$F_{escape} = \sum (I_{input} \cdot f_{frequency})$$
-*   If $F_{escape} > \text{Bite Force Threshold} (F_{bite})$, the joint breaks, causing a minor tear damage:
-    $$D_{tear} = \beta \cdot F_{bite}$$
-*   **Bite Tear (Attacker Initiated):** The attacker can pull back physically. If the distance between the attacker's center of mass and the bite joint exceeds the maximum joint limits, the joint is deleted and a chunk of flesh is harvested (applied as food/calories to the attacker, leaving a wound on the victim).
-
----
-
-### 2.3 Status Effects
-Status effects are simulated over time ($t$) and directly alter physics variables, movement parameters, and AI state machines.
-
-| Status Effect | Primary Vector | Physics & Behavioral Alterations | Mitigation / Cure |
-| :--- | :--- | :--- | :--- |
-| **Poison** | Venom glands, toxic spores | Stamina regeneration rate reduced by $75\%$. Random muscle spasms (spurious micro-impulses applied to ragdoll joints). | Neutralizing herbs, clean water immersion. |
-| **Stun** | Heavy impacts, electric shocks | Rigid body state switches to `Ragdoll` (disables motor forces). Gravity scale increases by $15\%$ (simulating limp weight). | Time-based decay; impacted by kinetic mass. |
-| **Acid** | Corrosive flora, acid spit | Linear decay of armor thickness $T_a$: $\frac{dT_a}{dt} = -K_{acid}$. Increases collision friction coefficient $\mu_f$. | Water washing, alkaline mud. |
-| **Burn** | Fire hazards, hot steam | Direct depletion of Moisture/Hydration meter. AI enters `Panic` state (random pathfinding). | Rain exposure, water body diving. |
-
-#### Mathematical Recovery Curves
-The recovery from **Stun** is determined by the entity’s constitution factor ($C_y$) and the magnitude of the stun force ($F_{stun}$):
-$$\tau_{stun\_duration} = \frac{F_{stun}}{C_y \cdot M_{body}}$$
-
-The recovery from **Poison** concentration ($P_c$) over time is modeled using exponential decay, unless aggravated by high activity:
-$$P_c(t) = P_c(0) \cdot e^{-\gamma \cdot t} \cdot (1 + \mu_{exertion})$$
-where $\mu_{exertion}$ is proportional to the player's current rate of calorie expenditure.
-
----
-
-### 2.4 Defensive Adaptations (Fauna & Player)
-Creatures adapt to the harsh environment using specialized physical structures:
+*   **Piezo-Electric Ignition:** Upon impact, the rapid deceleration of the harpoon generates a high mechanical stress pulse $\sigma_{stress}(t)$ in the crystal stack:
+    $$D_3 = d_{33} \cdot \sigma_{stress}(t)$$
+    Where $d_{33} \approx 320 \times 10^{-12} \text{ C/N}$ is the piezoelectric longitudinal strain coefficient. The accumulated charge generates an open-circuit voltage:
+    $$V_{oc} = g_{33} \cdot \sigma_{stress}(t) \cdot t_{stack}$$
+    Where $g_{33} \approx 25 \times 10^{-3} \text{ V}\cdot\text{m/N}$ and $t_{stack}$ is the thickness of the stack. This generates a peak voltage exceeding $8 \text{ kV}$.
+*   **Dielectric breakdown conduction:**
+    *   **Dry Targets:** The electric potential creates a local surface spark, scorching the scales ($2.0 \text{ HP}$ burn damage) but causing minimal internal muscular stun due to skin insulation.
+    *   **Wet Targets ($\theta_w \ge 0.40$):** The voltage causes dielectric breakdown of the moisture layer, discharging a current of $I = V_{oc} / R_{body}$ ($R_{body} \approx 200\ \Omega$) directly through the heart/muscular joints, resulting in immediate systemic paralysis (stun duration $\approx 5.0 \text{ seconds}$) and conduction chaining to adjacent wet entities within $3.0\text{ m}$.
 
 ```
-          [Camouflage] -> Blends Sprite Alpha / Lowers AI Sensory Radius
-               |
-  Physical -> [Shells]     -> Deflects Projectiles (Adds Impulse Recoil)
-  Defenses     |
-              [Quills]     -> Retaliatory Puncture Damage & Pinning
+                 [ Tungsten Tip ]
+                        │
+             [ Piezoelectric PZT Stack ] ─── Mechanical Stress to 8kV conversion
+                        │
+          [ Electrode / Copper Core ]
+          /                         \
+    [ Dry Target ]             [ Wet Target ]
+   Surface Scorch            Vascular Discharge
+(Minimal Muscle Stun)       (5s Systemic Paralysis)
 ```
 
-1. **Camouflage:**
-   *   **Static Blending:** Modulates the sprite rendering shader to interpolate between the creature's default texture and the average color of the overlapping background tiles.
-   *   **Dynamic Detection:** The AI detection radius ($R_{detect}$) for a camouflaged entity is scaled by velocity ($v$) and lighting intensity ($L$):
-       $$R_{detect} = R_{base} \cdot \left( \delta_{cam} + (1 - \delta_{cam}) \cdot \frac{v}{v_{max}} \right) \cdot \frac{L}{L_{max}}$$
-       Where $\delta_{cam} \approx 0.15$ is the camouflage efficiency.
+### 4.2 Verlet Chain Grappling Line
+A specialized traversal tool consisting of an organic micro-filament rope.
 
-2. **Shells:**
-   *   **Directional Shielding:** Colliders are mapped to different tags. The shell collider has high structural integrity ($T_a \to \infty$, $\mu_s \to \infty$).
-   *   **Impact Rebound:** Direct hits on the shell transfer an opposite elastic impulse back to the projectile, neutralizing damage.
-   *   **Retraction State:** When threatened, the creature retracts its soft tissue colliders inside the shell bounds, disabling movement but reducing vulnerable hitbox area to $0\%$.
+*   **Verlet Integration Solver:** The grappling line is simulated as $N$ connected particles ($N = 24$), each updated via:
+    $$\vec{x}_i(t + \Delta t) = \vec{x}_i(t) + \alpha \left( \vec{x}_i(t) - \vec{x}_i(t - \Delta t) \right) + \vec{a}_{ext} \cdot \Delta t^2$$
+    Where:
+    *   $\alpha = 0.985$ is the atmospheric damping coefficient.
+    *   $\vec{a}_{ext} = \vec{g} + \vec{w}_{wind} + \vec{f}_{drag}$ represents external accelerations.
+*   **Tensile Limit & Snapping:** The rope behaves as a non-linear elastic spring. The tension force $T_i$ between particles is:
+    $$T_i = k_{rope} \cdot \left( \frac{L_i - L_0}{L_0} \right)^2$$
+    Where $k_{rope} = 1500 \text{ N/m}$. If the local tension $T_i$ exceeds the ultimate tensile capacity $T_{max} = 950 \text{ N}$, the link snaps, releasing elastic energy:
+    $$\vec{a}_{snap} = \frac{T_i}{m_{part}} \hat{u}_{link}$$
+    Which accelerates the snapped ends rapidly, dealing kinetic strike damage to any nearby entity hit by the whipping tail.
+*   **Surface Anchorage:** The grappling hook uses shear friction to anchor. If thrown at a low angle $\phi$ against a hard crystalline surface with friction coefficient $\mu_s < \tan(\phi)$, the hook slips off. It must be aimed at organic materials (moss, wood, soil) where $\mu_s \to \infty$.
 
-3. **Quills:**
-   *   **Melee Contact Return:** Any physical contact with a quill-covered surface (velocity threshold $v_{impact} > 1.5 \text{ m/s}$) triggers a puncture calculation. Quills break off and embed in the attacker.
-   *   **Quill Ejection (Active Defence):** The creature can contract muscle layers to rapidly eject a pressurized array of quills in a radial or directional arc. Quills act as low-mass, high-velocity spears that inflict minor damage but high stun.
+### 4.3 Colloidal Aerosol Spore Pods
+Replaces standard spore bombs. The pod contains a suspension of volatile fungal spores inside a fragile silicate shell.
+
+*   **Fluid Diffusion Dynamics:** Upon impact, the shell ruptures, dispersing the spores. The propagation of the spore concentration $C(\vec{x}, t)$ is governed by the advection-diffusion-clearing equation:
+    $$\frac{\partial C}{\partial t} = \nabla \cdot \left( D_{spore} \nabla C \right) - \vec{u}_{wind} \cdot \nabla C - \lambda_{rain} \cdot R_{rain} \cdot C$$
+    Where:
+    *   $D_{spore} \approx 0.12 \text{ m}^2\text{s}$ is the spore diffusion rate in air.
+    *   $\vec{u}_{wind}$ is the dynamic wind velocity vector.
+    *   $\lambda_{rain} \approx 0.05 \text{ s}^{-1}$ is the rain wash scrub rate, and $R_{rain}$ is the current rainfall intensity ($0 \text{ to } 10$).
+*   **Visual Occlusion:** The spore cloud acts as a scattering medium. AI visibility raycasts passing through the cloud are attenuated by:
+    $$I_{vision} = I_0 \cdot e^{-\kappa_{scatter} \int C(\vec{x}) dx}$$
+    If $I_{vision} < 0.10 \cdot I_0$, the AI loses target tracking, dropping aggro and initiating a disoriented search state.
+*   **Aerosol Ignition:** The spores contain high concentrations of organic phosphorus. If an ignition source (e.g., Piezoelectric Harpoon discharge, fire) enters a zone where $C(\vec{x}, t) > C_{lower\_flammability\_limit}$, a rapid thermobaric deflagration is triggered, generating a pressure wave $P_{wave}$ and dealing severe thermal damage.
+
+### 4.4 Bioluminescent Waveguide Pods
+Optical seed pods that act as directional waveguides.
+
+*   **Total Internal Reflection:** The pod structure consists of a high-index core ($n_{core} = 1.45$) wrapped in a low-index skin ($n_{cladding} = 1.33$). Light emitted by internal chemical reactions is guided along the pod's length and projected out of the tip as a focused $30^\circ$ cone, minimizing ambient scattering in heavy fog.
+*   **Luciferin-Luciferase Decay:** The bioluminescence rate depends on moisture and oxygen concentrations:
+    $$\frac{d[Luciferin]}{dt} = -k_{chem} \cdot [Luciferin] \cdot [O_2] \cdot \theta_w^2$$
+    If the pod is fully dried out ($\theta_w < 0.05$), light output drops to zero. If submerged, the reagents wash out, killing the pod in $10 \text{ seconds}$.
+*   **Fauna Manipulation:** The directed light beam operates at $\lambda = 480 \text{ nm}$ (deep blue).
+    *   **Photophobic Repulsion:** Deep-dwelling organisms (e.g., Cinder-Crawlers) suffer retinal stress under this wavelength, prompting a steering force vector away from the beam axis.
+    *   **Phototactic Luring:** Small airborne and aquatic prey organisms execute a steering force toward the light cone, allowing players to direct food resources toward specific traps.
+
+### 4.5 Acoustic Waveguide Locators
+A fungal resonance chamber that emits directional ultrasonic waves.
+
+*   **Impedance-Matched Sonar:** The locator acts as an acoustic transducer, matching the impedance of water and air to minimize echo reflection at boundaries. The emitted pressure wave $p(r, t)$ is modeled as:
+    $$p(r, t) = \frac{p_0}{r} \cdot e^{-\alpha_{attn} \cdot r} \cdot \cos\left(2\pi f_{sonar} \left(t - \frac{r}{v_{sound}}\right)\right)$$
+    Where $f_{sonar} = 40 \text{ kHz}$ and $v_{sound}$ depends on the medium (Air $\approx 343 \text{ m/s}$, Water $\approx 1480 \text{ m/s}$).
+*   **Dynamic Sound Field Reconstruction:** The game engine traces rays from the emitter. Echoes returning from obstacles are converted into a visual high-contrast spatial map on the screen-space shader, highlighting solid surfaces and movement vectors through opaque mud or absolute darkness.
+*   **Frequency Disorientation:**
+    *   *High-Frequency Mode:* Tuned to $65 \text{ kHz}$. Interferes with the sensory organs of echolocating predators, inducing a state of absolute sensory overload. The predator’s pathfinding AI is disabled, causing it to fall limp or thrash wildly.
 
 ---
 
-## 3. Interactable Items
+## 5. Flora & Fungal Biophysics (Dynamic Hazards)
+
+### 5.1 Carnivorous Maw-Ferns & Snap-Grasps
+Terrestrial flora that utilize rapid hydraulic pressure changes to trap prey.
+
+*   **Turgor Pressure Collapse:** The trapping mechanism is powered by a high-velocity fluid flow between cell layers. When the trigger hairs detect a mechanical vibration (impulse $J > 0.4 \text{ Ns}$), stretch-activated ion channels open, releasing calcium ions. This triggers a sudden collapse of turgor pressure $P_{turgor}$ in the outer hinge cells:
+    $$\frac{dP_{turgor}}{dt} = -K_{leak} \cdot (P_{turgor} - P_{osmotic})$$
+*   **Elastic Snap Action:** The drop in pressure causes the leaves to snap from a concave to a convex shape in less than $0.05 \text{ seconds}$ (50ms). The closing kinetic energy is:
+    $$E_{snap} = \frac{1}{2} K_{spring} \cdot \Delta x^2$$
+    This applies a containment force of $350 \text{ N}$, clamping a physical capsule collider around the target.
+*   **Crush and Digestion:** The plant secretes a mixture of hydrochloric acid and proteolytic enzymes. The digestion rate scales with target moisture content:
+    $$\frac{dHP_{target}}{dt} = -D_{acid} \cdot \sigma_{s, target}$$
+
+### 5.2 Gas-Releasing Puff-Caps
+Fungal bulbs that release toxic aerosol clouds upon mechanical failure.
+
+*   **Impulse-Triggered Rupture:** The cap is modeled as an elastic spherical shell under internal pressure $P_{int} = 150 \text{ kPa}$. The mechanical stress on the shell wall of thickness $t_s$ is:
+    $$\sigma_{shell} = \frac{P_{int} \cdot r_{cap}}{2 t_s}$$
+    When an external impact (player landing, spear strike) applies a localized stress $\sigma_{ext}$ such that $\sigma_{shell} + \sigma_{ext} > \sigma_{fracture\_fungal}$, the shell ruptures instantly.
+*   **Aerosol Expansion Cellular Automata:** The gas spread is computed on a grid using an advection-diffusion approximation:
+    $$A(i, j)^{t+1} = A(i, j)^t + D \cdot \left( A(i+1, j)^t + A(i-1, j)^t + A(i, j+1)^t + A(i, j-1)^t - 4A(i, j)^t \right) - \lambda_{wash} \cdot I_{rain} \cdot A(i, j)^t$$
+    Heavy precipitation ($I_{rain} > 8$) washes the gas out of the atmosphere within $1.5 \text{ seconds}$, making surface gas hazards trivial during storms but extremely lethal in underground caverns.
+
+### 5.3 Bouncy Spring-Moss
+A highly elastic bryophyte that converts kinetic energy into potential energy.
+
+*   **Non-Linear Restitution:** Spring-Moss behaves as a compressed-air spring. Unlike typical materials that dissipate energy (restitution coefficient $e < 1$), Spring-Moss utilizes muscular-like cell wall contractions triggered by sudden compression to actively release stored chemical energy. The effective restitution coefficient is velocity-dependent:
+    $$e(v_{in}) = e_0 + \eta_{cell} \cdot e^{-\lambda_{velocity} \cdot v_{in}}$$
+    Where $e_0 = 1.25$ and $\eta_{cell} = 0.40$. This allows low-velocity falls to be boosted significantly, while high-velocity impacts are safely absorbed without triggering skeletal joint stress:
+    $$\text{If } v_{in} > 15 \text{ m/s} \implies e(v_{in}) \to 0.20 \quad (\text{Dissipation Mode})$$
+*   **Muscular-Spring Contraction:** Upon compression, the plant contracts and holds its state for a minimum of $0.1 \text{ seconds}$ before expanding, allowing the player to pre-align their launch vector.
+
+### 5.4 Bramble-Whiplash
+Hanging elastic vines covered in bio-synthetic needles.
+
+*   **Tension-Activated Snap:** The vine acts as a segmented spring. Passing through at a speed $v > 1.2 \text{ m/s}$ triggers a friction latch. The vine is pulled along with the player, storing elastic potential energy:
+    $$E_{elastic} = \frac{1}{2} k_{vine} \cdot x_{stretch}^2$$
+*   **Whiplash Return:** Once the stretch limit is reached, the latch slips. The vine whips back toward its equilibrium state. The collision velocity of the whip tip is:
+    $$v_{whip} = x_{stretch} \cdot \sqrt{\frac{k_{vine}}{m_{segment}}}$$
+    Upon collision with the player, the sharp needles easily penetrate the skin, delivering a concentrated dose of neurotoxic acid directly into the blood stream.
+
+---
+
+## 6. Thermodynamic Metabolism and Osmoregulatory Cycle Engine
+Survival is dictated by biological thermodynamics. The player must balance thermal energy, metabolic fuel consumption, and osmotic balance.
 
 ```
-              ┌───────────────┐
-              │  Equip Slot   │
-              └───────┬───────┘
-                      │
-        ┌─────────────┼─────────────┐
-        ▼             ▼             ▼
-   [Spears]     [Vines/Ropes]  [Consumables]
-   - Bone       - Grappling    - Spore Bombs
-   - Spore      - Swinger      - Shield Fruit
-   - Electric                  - Echo Locators
+                      [METABOLIC ENGINE]
+                              │
+         ┌────────────────────┼────────────────────┐
+         ▼                    ▼                    ▼
+   [Thermal Balance]   [Calorie Oxidation]  [Osmotic Balance]
+    T_core dynamics     Fuel consumption     Hydration status
+   Convective Cooling   BMR * Exertion * T     Osmotic Pressure
 ```
 
-### 3.1 Spears (Tactical Projectiles & Melee Tools)
-Spears are the primary offensive and utility tools. They are carried in hands or strapped to the back slot.
+### 6.1 Calorie Oxidation and Metabolic Rates
+The consumption of calories ($C$, in Joules) is governed by metabolic rate equations that depend on target core temperature ($T_{core}$) and mechanical exertion:
+$$\frac{dC}{dt} = -\text{BMR} \cdot f(T_{core}) \cdot \left( 1 + \chi_{exertion} \cdot P_{mechanical} \right)$$
+Where:
+*   $\text{BMR}$ is the basal metabolic rate ($1.2 \text{ W}$).
+*   $P_{mechanical}$ is the instantaneous mechanical power output of the movement controllers (jumping, climbing, running).
+*   $\chi_{exertion} \approx 3.5 \text{ W}^{-1}$ is the efficiency multiplier.
+*   $f(T_{core})$ is a temperature coefficient modeling the physiological cost of thermoregulation:
+    $$f(T_{core}) = 1.0 + \psi_{shiver} \cdot \max(0, T_{optimal} - T_{core})^2 + \psi_{sweat} \cdot \max(0, T_{core} - T_{optimal})$$
+    Where $T_{optimal} = 37.5^\circ\text{C}$. Shivering in cold rain multiplies calorie expenditure up to $5.5\times$ base levels.
 
-*   **Bone Spear:**
-    *   *Mass:* $1.2 \text{ kg}$
-    *   *Base Damage:* $1.0 \text{ HP}$ (Standard predator has $4.0 - 8.0 \text{ HP}$)
-    *   *Behavior:* Standard projectile. Can be retrieved from walls or corpses.
-    *   *Utility:* Can be thrown into soft terrain (mud, organic growth) to act as a temporary platform for climbing.
-*   **Spore Spear:**
-    *   *Mass:* $1.5 \text{ kg}$
-    *   *Base Damage:* $0.5 \text{ HP}$ direct + gas release.
-    *   *Behavior:* Explodes on impact, creating a $2.5\text{m}$ radius cloud of toxic spores (lasts $8 \text{ seconds}$).
-    *   *Trigger:* Mechanical pressure plate on the tip triggers a chemical chamber compression.
-*   **Electric Spear:**
-    *   *Mass:* $1.8 \text{ kg}$
-    *   *Base Damage:* $0.8 \text{ HP}$ direct + electric shock.
-    *   *Behavior:* Releases a high-voltage current on impact. Stuns the target for $3.0 \text{ seconds}$ and chains to adjacent wet targets (wetness modifier checked on surrounding entities).
-    *   *Recharging:* Must be exposed to active storm rain or hit by lightning to regain charge.
+### 6.2 Osmotic Pressure & Cell Hydration Dynamics
+Cellular hydration $\theta_{cell}$ is regulated by osmotic pressure differentials between intracellular and extracellular fluids. The rate of water exchange across cellular membranes is:
+$$\frac{d\theta_{cell}}{dt} = K_{membrane} \cdot A_{membrane} \cdot \left( \Pi_{internal} - \Pi_{external} \right)$$
+Where $\Pi$ is the osmotic pressure:
+$$\Pi = R \cdot T_{core} \cdot \sum C_{solute}$$
+*   **Dehydration Effect:** In dry regions or seasons, evaporation drains extracellular water, increasing extracellular solute concentration ($C_{solute, external}$). This drives water out of the cells ($\Pi_{internal} < \Pi_{external}$), causing cell shrinkage.
+*   **Gameplay Consequences:**
+    *   Muscle torque output $\tau_{max}$ scales linearly with cellular hydration: $\tau_{max} = \tau_0 \cdot \left(\theta_{cell}/\theta_{nominal}\right)$.
+    *   If $\theta_{cell} < 0.65$, the creature suffers cramps (temporary locking of movement inputs).
 
----
+### 6.3 Thermoregulation & Environmental Heat Exchange
+The core temperature of the organism ($T_{core}$) is simulated in real time using a heat balance equation:
+$$M_{body} \cdot C_{p, tissue} \cdot \frac{dT_{core}}{dt} = \dot{Q}_{met} - \dot{Q}_{conv} - \dot{Q}_{evap} - \dot{Q}_{conduct}$$
+Where:
+*   $C_{p, tissue} \approx 3.5 \text{ kJ/(kg}\cdot^\circ\text{C)}$ is the specific heat capacity of biological tissue.
+*   $\dot{Q}_{met}$ is the internal heat generated by calorie oxidation (including shivering).
+*   $\dot{Q}_{conduct}$ is conduction through direct contact with cold surfaces.
+*   $\dot{Q}_{evap}$ is evaporative cooling, which drops to zero in high humidity (rain storms) but dominates during dry spells.
+*   $\dot{Q}_{conv}$ is convective cooling from rain and wind, modeled via the Nusselt number ($Nu$):
+    $$\dot{Q}_{conv} = h_c \cdot A_{skin} \cdot (T_{core} - T_{ambient})$$
+    The heat transfer coefficient $h_c$ is heavily dependent on wind velocity $v_{wind}$ and rain rate $I_{rain}$:
+    $$h_c = 10.45 - v_{wind} + 10 \cdot \sqrt{v_{wind}} + \xi_{rain} \cdot I_{rain}$$
+    Under torrential rain, $h_c$ spikes from a baseline of $8.5$ to over $95.0 \text{ W/(m}^2\cdot^\circ\text{C)}$, rapidly driving $T_{core}$ down toward the hypothermic threshold of $28.0^\circ\text{C}$ unless the player seeks shelter or stands near thermal vents.
 
-### 3.2 Grappling Vines
-An organic traversal item that utilizes rope-chain physics.
+### 6.4 Metabolic Starvation and Lactic Acid Accumulation
+If calorie reserves reach absolute zero ($C(t) = 0$), the organism can no longer fuel aerobic respiration. The cells switch to anaerobic metabolism, leading to a build-up of lactic acid ($L_a$):
+$$\frac{dL_a}{dt} = \beta_{anaerobic} \cdot P_{mechanical} - K_{buffer} \cdot \theta_{cell}$$
+*   Lactic acid build-up acts as a direct inhibitor of muscle contraction. The maximum force output of the skeletal limbs is scaled by:
+    $$F_{motor} = F_0 \cdot e^{-\lambda_L \cdot L_a}$$
+*   At $L_a > L_{crit}$, the organism suffers lactic acidosis, causing cardiac arrhythmia and progressive cellular death ($0.1 \text{ HP/s}$).
 
-#### Physics & Joint Chain Specs
-A Grappling Vine consists of a series of $N$ linked rigid bodies connected by `DistanceJoint2D` components.
-*   **Raycast Targeting:** Pressing the grapple button casts a sensory path along the aim vector.
-*   **Attachment Point:** Connects only to organic surfaces (moss-covered ceilings, tree branches, soft soil). Non-anchoring surfaces (hard stone, metal plates, smooth shell plates) cause the hook to slide off.
-*   **Verlet Integration (Visual & Physics Approximation):** For loose hanging vines, a custom Verlet integration loop simulates wind sway and collision:
-    $$\vec{x}_i(t + dt) = \vec{x}_i(t) + \alpha (\vec{x}_i(t) - \vec{x}_i(t - dt)) + \vec{a} \cdot dt^2$$
-    Where $\alpha$ is a damping coefficient ($0.99$) and $\vec{a}$ is gravity combined with wind forces.
-*   **Climbing & Tension:** The player can adjust the length of the joint chain using movement inputs. Shortening the rope pulls the player up, storing elastic potential energy that can be converted into launch velocity upon release.
+### 6.5 Shelters, Sealing Protocols, and Starved Cycle Serialization
+Shelters are geological vaults lined with thick concrete and active geothermal vents that serve as the only viable biological interface for cycle progression and game state serialization.
 
----
-
-### 3.3 Spore Bombs
-Consumable defensive throwables harvested from gas-releasing mushrooms.
-
-*   **Impact Dispersion:** Upon impact, the capsule ruptures, spawning a particle system with standard circular colliders representing gas packets.
-*   **AI Pathfinding Interruption:** The gas packets block AI vision raycasts. Predators entering the cloud lose sight of the target, drop aggro, and execute a choking animation (disabling attacks for $2.5 \text{ seconds}$).
-*   **Flammability:** Spores act as aerosolized fuel. If exposed to a spark, burn effect, or electric spear charge, the cloud ignites, causing a localized explosion:
-    $$D_{explosion} = D_{base} \cdot \left(1 - \frac{dist}{Radius}\right) + \text{Apply Burn Effect}$$
-
----
-
-### 3.4 Shield Fruits
-A dense, multi-layered fruit that can be held or consumed.
-
-*   **Defensive Utility:** When held in the off-hand, the Shield Fruit automatically positions itself to intercept incoming projectiles based on character orientation.
-*   **Durability Metric:** The fruit shell has $3.0 \text{ HP}$ structural health. It blocks all physical damage and absorbs acid spit (reducing durability by $1.0$ per hit).
-*   **Consumption:** If eaten while the shell is intact, it restores $2$ Calorie units. If the shell is broken by attacks, the soft, nutritious interior is exposed, restoring $4$ Calorie units but rendering it useless as a shield.
-
----
-
-### 3.5 Light-Emitting Pods
-Bioluminescent seed pods found in deep cave systems.
-
-*   **2D Dynamic Lighting Engine integration:** Incorporates a point-light source component.
-*   **Stats:**
-    *   *Luminosity:* $15 \text{ lux}$ at core, decaying radially: $I(r) = I_0 / r^2$.
-    *   *Lifespan:* Indefinite when dry. Once exposed to heavy rain, the bioluminescent chemical dissolves over $120 \text{ seconds}$.
-*   **Fauna Behavior Modification:**
-    *   *Photophobia:* Cave-dwelling predators (e.g., Blind Stalkers) will actively retreat from the light radius.
-    *   *Phototaxis:* Small flying insects and surface prey are attracted to the light source, allowing the player to set up traps.
+*   **Chamber Sealing & Physics Isolation:**
+    1. The player pulls the mechanical trigger joint inside the shelter.
+    2. Heavy steel doors close, locking in place with high-strength spring joints.
+    3. The shelter chamber's colliders change their collision layer matrix, ignoring all global fluid physics updates, water table rises, and external predator raycasts.
+*   **Geothermal Stabilization:** Once sealed, the internal temperature is stabilized at $38.0^\circ\text{C}$ by geothermal vents, neutralizing convection cooling and restoring $T_{core}$ to nominal levels.
+*   **Attunement Integration (Karma System):** The shelter scans the player's biological frequency. If the player possesses sufficient calorie stores ($C > 0.70 \cdot C_{max}$), the attunement level increases.
+*   **Starved Cycle Logic:** If the player hibernates with $C < 0.70 \cdot C_{max}$:
+    *   The game is successfully serialized, but the player begins the next cycle in a **Starved State**:
+        1. Calorie level is initialized to $0$.
+        2. Lactic acid is set to $0.5 \cdot L_{crit}$, causing permanent muscle weakness and movement stutter.
+        3. If the player fails to reach another shelter with at least $1.0 \cdot C_{max}$ in the subsequent cycle, the attunement level is reset to Tier 1, and the save state is corrupted, forcing a regeneration loop.
 
 ---
 
-### 3.6 Echo Locators
-Carved fungal growths that emit high-frequency acoustic waves.
+## 7. Technical Specifications & Implementation Constraints
 
-*   **Active Sonar Mapping:** Emits a fast-expanding ring collider that checks for terrain intersections. The physics engine renders a temporary outlines overlay on all surfaces, allowing navigation in pitch-black underground biomes.
-*   **Frequency Modulation (Tuning):** The locator can be tuned to three frequency states:
-    *   *Low Frequency:* Long range, reveals major structural geometry. Attracts giant leviathans.
-    *   *Medium Frequency:* Standard mapping. Neutral.
-    *   *High Frequency:* Short range, reveals moving entities (predator outlines through walls). Disorients echolocating predators (e.g., Bat-Snakes), inducing temporary stun and erratic movement.
+### 7.1 Deterministic Timesteps & Solver Substepping
+To prevent thin spears or fast-moving vines from tunneling through dynamic collision meshes, the physics engine operates on a strict fixed timestep:
+$$\Delta t_{fixed} = 0.02 \text{ s} \quad (50 \text{ Hz})$$
+When relative velocity between two colliding bodies exceeds $25 \text{ m/s}$ (e.g., Harpoon strikes), the contact solver initiates substepping:
+$$\Delta t_{sub} = \frac{\Delta t_{fixed}}{N_{sub}} \quad \text{where } N_{sub} = \max\left(1, \text{ceil}\left(\frac{v_{rel}}{5.0}\right)\right)$$
 
----
-
-## 4. Flora Interactions (Ecological Hazards & Aids)
-
-```
-        ┌────────────────────────────────────────────────────────┐
-        │                 FLORA INTERACTIONS                     │
-        └──────────────────────────┬─────────────────────────────┘
-                                   │
-         ┌─────────────────┬───────┴─────────┬──────────────────┐
-         ▼                 ▼                 ▼                  ▼
-   [Carnivorous]      [Gas Fungi]      [Spore-Pads]       [Toxic Vines]
-   - Maw-Ferns        - Puff-Caps      - Spring-Moss      - Whiplash
-   - Snap-Grasps      - Spore Clouds   - Restoration      - Thorny
-```
-
-### 4.1 Carnivorous Plants (Maw-Ferns & Snap-Grasps)
-Plants that mimic safe terrain but trap passing organisms.
-
-*   **Trigger Mechanics:** Uses a multi-stage detection process.
-    1. *Stalk Sensor:* A trigger zone detects entry of entities with mass $M > 0.5 \text{ kg}$.
-    2. *Snap Threshold:* If the entity remains stationary or moves below a threshold speed ($v < 0.2 \text{ m/s}$) for $0.8 \text{ seconds}$, the plant triggers.
-*   **Physics Trapping:** The plant model switches from a passive animation state to a rigid physics trap. The leaves/jaws close, wrapping the target in a confined container collider.
-*   **Escape Window:**
-    *   A constant crushing force is applied to the trapped entity.
-    *   The player must struggle (generating $F_{escape}$) or slash the container from inside using a knife or spear.
-    *   Digestion Rate: Deals $0.2 \text{ HP}$ acid damage per second to the trapped entity.
-
----
-
-### 4.2 Gas-Releasing Mushrooms (Puff-Caps)
-Fungal growths that release volatile substances when physically disturbed.
-
-*   **Vibration Triggering:** Utilizes a sensory system linked to physics impulses. If a collision occurs with an impulse $J > 2.0 \text{ Ns}$ (e.g., player landing from a high fall, a spear impact, or a heavy creature running over it), the mushroom compresses and ruptures.
-*   **Fluid-Dynamical Simulation:** The gas cloud expansion is calculated using a cell-based cellular automata model:
-    $$G_{density}(x, y, t+1) = G_{density}(x, y, t) + D \cdot \nabla^2 G_{density} - \text{RainWash}(R)$$
-    Where $D$ is the diffusion coefficient, and $\text{RainWash}(R)$ is a subtraction term proportional to the current rain intensity $R$. Heavy rain washes away gas clouds rapidly, while closed caves allow them to linger.
-
----
-
-### 4.3 Bouncy Spore-Pads (Spring-Moss)
-Elastic biological structures that assist traversal.
-
-*   **Coefficient of Restitution ($e$):** Spring-Moss possesses an extreme restitution coefficient of $e = 1.35$ (normal surfaces have $e \in [0.1, 0.4]$).
-*   **Kinetic energy multiplication:** The pad compressively stores incoming kinetic energy and releases it with additional muscle-like spring contraction, accelerating the player upwards:
-    $$v_{out} = -e \cdot v_{in} + v_{spring}$$
-*   **Fall Damage Absorption:** Landing on Spring-Moss overrides the standard fall-damage calculation. Instead of applying structural stress damage to the player's skeletal joints, the fall energy is fully absorbed by the plant, storing it for a major jump boost.
-
----
-
-### 4.4 Toxic Vines (Bramble-Whiplash)
-Hanging vines that reacts to rapid movements.
-
-*   **Tension Trigger:** Passing through a Bramble-Whiplash zone slowly ($v < 1.0 \text{ m/s}$) allows the vine to slide harmlessly over the body. Exceeding this speed threshold snags the vine.
-*   **Retaliatory Strike:** Snagging triggers an elastic snap-back. The vine behaves as a spring joint under tension, whipping back toward its origin point and dragging sharp thorns across the player.
-*   **Debuff Delivery:** Inflicts puncture damage and applies the **Poison** status effect. Can be cleared out of pathways permanently by burning them or severing them with specialized bladed tools.
-
----
-
-## 5. Survival and Cycle Systems
-
-Survival in *Drizzlet* is governed by cyclic weather events. Players must balance metabolic needs, progress their attunement, and secure shelter before the rain cycle ends and floods the ecosystem.
-
-```
-                      [START CYCLE]
-                            │
-                            ▼
-                    Active Exploration
-              (Manage Calories & Hydration)
-                            │
-            ┌───────────────┴───────────────┐
-            ▼                               ▼
-       [Find Shelter]              [Caught in Storm]
-     Requires Calories                   Rain Level Rises
-            │                               │
-    ┌───────┴───────┐                       ▼
-    ▼               ▼                  Death / Drown
-[Hibernate]    [Attune]                     │
-(Save Game)  (Progression)                  ▼
-    │               │               Attunement Lost
-    └───────┬───────┘
-            ▼
-       [NEXT CYCLE]
-```
-
-### 5.1 Calorie & Energy Metabolism
-The player's physiological state is governed by two key parameters: **Calories** (macronutrient storage) and **Hydration** (moisture level).
-
-#### Metabolic System Design (Data Structures)
-```python
-class MetabolicSystem:
-    def __init__(self):
-        self.max_calories = 100.0
-        self.current_calories = 50.0
-        self.hibernation_threshold = 70.0
+### 7.2 Shaders & Dielectric Rendering
+To render the dielectric indicators dynamically on the player's character mesh:
+*   A custom HLSL fragment shader computes the surface glow based on permittivity and electrical charge:
+    ```hlsl
+    float4 frag(v2f i) : SV_Target {
+        float4 baseColor = tex2D(_MainTex, i.uv);
+        // Volumetric moisture changes the index of refraction
+        float refractiveIndex = lerp(1.33, 1.55, _MoistureFraction);
+        float fresnel = pow(1.0 - saturate(dot(i.normal, i.viewDir)), refractiveIndex);
         
-        self.hydration = 100.0  # Crucial for moisture-dependent Drizzlet
-        self.max_hydration = 100.0
+        // Dielectric breakdown sparks
+        float sparkNoise = snoise(i.uv * 100.0 + _Time.y * _Charge * 50.0);
+        float sparkMask = step(0.98 - (_Charge * 0.1), sparkNoise) * step(0.15, _Charge);
+        float4 sparkColor = float4(0.4, 0.7, 1.0, 1.0) * sparkMask * 10.0;
         
-        # Basal Metabolic Rate (BMR) - constant draw
-        self.bmr_rate = 0.05  # per second
+        // Bioluminescence channel mapping
+        float4 glow = tex2D(_GlowMap, i.uv);
+        float4 biolumColor = lerp(_CyanGlow, _YellowGlow, _Toxicity);
+        biolumColor *= sin(_Time.y * 3.14 * lerp(1.0, 8.0, _Fatigue)) * 0.5 + 0.5;
         
-        # Active metabolic expenditure coefficients
-        self.exertion_states = {
-            "idle": 1.0,
-            "running": 1.8,
-            "climbing": 2.5,
-            "swimming": 3.0,
-            "carrying_heavy": 3.5,
-            "shivering": 2.0  # Caused by hypothermia / rain-chill
-        }
+        return baseColor + (fresnel * _ReflectionTint) + sparkColor + (glow * biolumColor * _ATPLevel);
+    }
+    ```
 
-    def update_metabolism(self, dt, current_state, ambient_temperature, is_wet):
-        # Calculate exertion cost
-        multiplier = self.exertion_states.get(current_state, 1.0)
-        
-        # Apply temperature modifications (shivering increases calorie burn)
-        if ambient_temperature < 10.0 and not is_wet:
-            multiplier *= self.exertion_states["shivering"]
-        elif ambient_temperature < 5.0 and is_wet:
-            # Extreme hypothermia
-            multiplier *= (self.exertion_states["shivering"] * 2.0)
-            
-        # Drain Calories
-        self.current_calories -= self.bmr_rate * multiplier * dt
-        self.current_calories = max(0.0, self.current_calories)
-        
-        # Hydration dynamics (Drizzlet must stay moist)
-        if not is_wet:
-            self.hydration -= 0.1 * dt  # Dehydration in dry regions
-        else:
-            self.hydration += 0.5 * dt  # Rapid rehydration in water/rain
-        self.hydration = min(self.max_hydration, max(0.0, self.hydration))
-        
-        # Apply starvation effects
-        if self.current_calories <= 0.0:
-            self.apply_starvation_debuffs()
+### 7.3 Save State Schema (JSON Serialization)
+Shelters serialize the exact physiological matrix of the player:
+```json
+{
+  "cycle_metadata": {
+    "cycle_number": 104,
+    "season": "TheTorrent",
+    "elapsed_seconds": 600.0
+  },
+  "physiological_state": {
+    "calories_joules": 284000.0,
+    "hydration_volumetric_fraction": 0.85,
+    "cellular_hydration": 0.92,
+    "core_temperature_celsius": 37.6,
+    "lactic_acid_concentration": 0.04,
+    "blood_volume_liters": 2.2,
+    "toxicity_index": 0.0
+  },
+  "attunement": {
+    "current_tier": 4,
+    "is_starved_state": false,
+    "karma_shielded": true
+  },
+  "inventory": {
+    "hand_left": {
+      "item_id": "harpoon_piezoelectric",
+      "charge_voltage": 8400.0
+    },
+    "hand_right": {
+      "item_id": "spore_pod_colloidal",
+      "spore_density": 1.0
+    },
+    "back_slot": {
+      "item_id": "grapple_vine_verlet",
+      "segment_count": 24
+    }
+  }
+}
 ```
-
-#### Starvation State Mechanics
-When Calories reach $0$:
-*   **Physical Weakness:** Throwing velocity scale $\alpha$ is reduced by $50\%$.
-*   **Motor Impairment:** Stamina capacity is halved. Visual camera shake simulates dizziness.
-*   **Health Decay:** If the player is in starvation state and continues to sprint or jump, they take direct damage to health:
-    $$\frac{dHP}{dt} = -0.05 \cdot \text{Movement Velocity Magnitude}$$
-
----
-
-### 5.2 Shelters & Hibernation
-Shelters are sealed, reinforced structural chambers scattered throughout the biomes. They serve as the only checkpoints to save game progress.
-
-*   **Shelter Sealing Protocol:**
-    1. The player enters the shelter chamber.
-    2. The mechanical lever is activated.
-    3. Heavy hydraulic doors slide shut, isolating the inner room. The chamber's `Rigidbody2D` grid isolates it from the global water rise and predator pathfinding grids.
-*   **Hibernation Requirements:**
-    *   To hibernate successfully and progress to the next cycle, the player must possess calories above the `hibernation_threshold` (e.g., $70/100$, represented visually as 7 filled food pips).
-*   **Starvation Hibernation (Desperation Save):**
-    *   If the player attempts to hibernate with calories below the threshold, the shelter enters a **Starved Cycle**.
-    *   The game is saved, but the player begins the next cycle with $0$ calories, permanent physical weakness debuffs, and a frozen attunement progression. The player must find food within $180 \text{ seconds}$ of the next cycle or perish.
-
----
-
-### 5.3 Attunement Progression (Elemental Harmony / Karma)
-Attunement represents the player's biological harmony with the cycling elements of Drizzlet. It is symbolized by a series of runic glyphs that rise and fall.
-
-```
-       [Glyph V] Attuned - Master of Migration (Access to high-tier gates)
-          ▲
-          │ (Hibernate with food / Success)
-       [Glyph IV] Alert
-          ▲
-          │
-       [Glyph III] Sustained
-          ▲
-          │
-       [Glyph II] Aware
-          ▲
-          │
-       [Glyph I] Basic Survival (Starting Tier)
-```
-
-#### Attunement Mechanics
-*   **Tiers:** 5 tiers of Attunement.
-*   **Increase Condition:** Successfully completing a cycle by hibernating with sufficient food increases Attunement by $1$ tier.
-*   **Decrease Condition:** Dying in the wild resets the cycle and reduces Attunement by $1$ tier.
-*   **Attunement Gates:** Heavy pneumatic gates isolate different regions of the map. These gates feature ancient scanning arrays that read the player's attunement glyph. If the player's current tier is lower than the gate's requirement, the gate remains closed, preventing progression to harder biomes.
-
-#### Attunement Flowers (Karma Protectors)
-*   If the player consumes an **Attunement Flower** (a rare bioluminescent flora that grows where the player last died), their attunement is shielded.
-*   Upon their next death, the attunement level does not decrease, and the protective shield breaks.
-
----
-
-### 5.4 Cycle & Seasonal Migrations
-The passage of time in Drizzlet is tracked in **Cycles** (representing one diurnal period, culminating in a devastating storm) and **Seasons** (groups of 15-20 cycles).
-
-#### The Rain Cycle Timeline
-A standard cycle lasts $600 \text{ seconds}$ (10 minutes) of active gameplay.
-
-```
-000s ──────────────────────── 480s ────────────── 540s ────────────── 600s ─────────> Time
-[Cycle Start]             [Rain Warning]       [Heavy Drizzle]     [Torrential Flood]
-Calm weather              Sirens / Lighting    Speed -20%          Drowning Damage
-Prey abundant             Prey flee            Water level rises   Instadeath outside
-```
-
-1. **Active Exploration (0s – 480s):** Weather is clear or mild drizzle. Normal predator spawning.
-2. **Rain Warning (480s – 540s):** Screen shakes, sky color shifts to deep charcoal, and screen-space water droplet particles intensify. Ambient audio transitions to roaring wind and thunder. Predators abandon search-and-destroy AI states and run toward their respective dens.
-3. **Heavy Drizzle (540s – 600s):** Heavy rainfall applies a constant downward force vector to all non-anchored entities. Water tiles begin rising from the bottom of the map at a rate of $0.5 \text{ meters/second}$. Player movement speed is reduced by $20\%$ due to wet friction and heavy air.
-4. **Torrential Flood (600s+):** The map is fully submerged. Non-sheltered entities are subjected to crushing water currents and take $10.0 \text{ HP}$ drowning damage per second. Survival outside a sealed shelter is impossible.
-
-#### Seasonal Migrations
-Every 15 cycles, the season shifts, changing the ecosystem dynamics.
-
-| Season | Meteorological Characteristics | Fauna Behavior | Flora Spawn Shifts |
-| :--- | :--- | :--- | :--- |
-| **The Great Drizzle** | Standard 10-minute cycles. Mild wind. Moderate rainfall warnings. | Normal distribution of predators and prey. | Standard balance of items and fruits. |
-| **The Torrent** | Cycle length reduced to $450\text{s}$. Rising water tables occur earlier. | Predators are highly aggressive due to food scarcity; many migrate to high-altitude zones. | Bouncy Spore-Pads grow in abundance, aiding vertical evasion. |
-| **The Mist-Fall** | Permanent heavy fog (reduced visibility). Rain cycles are replaced by thick acid fog. | Blind predators dominate. Non-photophobic creatures migrate deep underground. | Light-Emitting Pods and Echo Locators spawn on the surface. |
-| **The Dry Spell** | Cycle length extended to $900\text{s}$. No water rises, but ambient heat causes dehydration. | Creatures cluster around remaining water basins. Aquatic predators are landlocked. | Shield Fruits dry out, losing defensive capability but yielding double calories. |
-
----
-
-## 6. Implementation Notes & Technical Constraints
-
-1. **ECS/OOP Design:** Use components for state handling (`MetabolicSystem`, `StatusEffectManager`) attached to standard GameObjects. Physics are fully handled by standard Unity 2D physics or equivalent, with customization on contact solvers to handle latching joints.
-2. **Deterministic Physics:** Ensure physics cycles run on a fixed timestep ($0.02\text{s}$) to prevent spears from tunneling through thin colliders or snapping joints from creating infinite energy glitches.
-3. **Save Game Serialization:** Shelters must serialize the player state:
-   ```json
-   {
-     "cycle_number": 42,
-     "current_season": "TheTorrent",
-     "player_calories": 82.5,
-     "player_hydration": 100.0,
-     "player_attunement_tier": 3,
-     "is_starved_state": false,
-     "inventory_hand_left": "Spear_Bone",
-     "inventory_hand_right": "Spore_Bomb",
-     "inventory_back_slot": "Grappling_Vine_Item"
-   }
-   ```
-4. **Camera Effects:** Camera shake should be coupled directly to muscular fatigue, stun impact, and thunder claps to reinforce physical impact immersion.
