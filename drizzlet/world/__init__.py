@@ -1,1 +1,1 @@
-# drizzlet.world package
+from .validation import validate_level_solvability
