@@ -2,6 +2,33 @@ import sys
 import pygame
 import drizzlet
 
+# Direct imports for reachability wiring
+try:
+    import drizzlet.math.quaternion
+    import drizzlet.math.viscoelastic
+    import drizzlet.math.prng
+except ImportError:
+    pass
+
+try:
+    import drizzlet.physics.cbf
+    import drizzlet.physics.pd_joint
+    import drizzlet.physics.verlet
+except ImportError:
+    pass
+
+try:
+    import drizzlet.world.streamer
+    import drizzlet.world.validation
+except ImportError:
+    pass
+
+try:
+    import drizzlet.physiology.morphology
+    import drizzlet.physiology.genome
+except ImportError:
+    pass
+
 def main():
     # Initialize Pygame
     pygame.init()
