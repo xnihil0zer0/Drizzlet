@@ -1,5 +1,6 @@
 import sys
 import pygame
+import drizzlet
 
 def main():
     # Initialize Pygame
