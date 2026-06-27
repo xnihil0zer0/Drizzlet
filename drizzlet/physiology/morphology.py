@@ -435,7 +435,9 @@ class SkeletonDAG:
 
                 rad_map = genome.get("radial_count") or genome.get("radial_limbs") or genome.get("count") or genome.get("num_limbs")
                 if isinstance(rad_map, dict):
-                    radial_count = rad_map.get(idx) or rad_map.get(str(idx))
+                    radial_count = rad_map.get(idx)
+                    if radial_count is None:
+                        radial_count = rad_map.get(str(idx))
                 elif isinstance(rad_map, (list, tuple)) and idx < len(rad_map):
                     radial_count = rad_map[idx]
                 else:
@@ -452,7 +454,9 @@ class SkeletonDAG:
 
                 rad_map = getattr(genome, "radial_count", getattr(genome, "radial_limbs", getattr(genome, "count", getattr(genome, "num_limbs", None))))
                 if rad_map and hasattr(rad_map, "get"):
-                    radial_count = rad_map.get(idx) or rad_map.get(str(idx))
+                    radial_count = rad_map.get(idx)
+                    if radial_count is None:
+                        radial_count = rad_map.get(str(idx))
                 elif rad_map and isinstance(rad_map, (list, tuple)) and idx < len(rad_map):
                     radial_count = rad_map[idx]
                 else:
