@@ -1,0 +1,4 @@
+# file: /home/xnihil0zer0/AI-Data/Drizzlet/drizzlet/world/validation.py
+# hypothesis_version: 6.151.9
+
+[0.0, 0.5, 100, 200, 1000, 2000, '#', '-', '.', '0', '1', '2', '3', '_', 'a', 'agent_a', 'agent_b', 'agent_i', 'agent_j', 'air', 'b', 'brick', 'burrow', 'burrow_threshold', 'burrowing', 'burrowing_threshold', 'c', 'capabilities', 'capability', 'capability_list', 'ceiling', 'ceiling climbing', 'ceiling_climbing', 'cell', 'char', 'class', 'climbing', 'col', 'd', 'destination', 'destructible', 'dirt', 'e', 'edge', 'empty', 'flying', 'from', 'g', 'goal', 'goal_coords', 'goal_pos', 'ground', 'id', 'idx', 'kind', 'l', 'limit', 'liquid', 'name', 'p1', 'p2', 'position', 'r', 'raw_agent', 'rock', 'row', 's', 'solid', 'source', 'species', 'species_name', 'species_type', 'start', 'start_coords', 'start_pos', 'stone', 'swim', 'swimming', 'target', 'threshold', 'tile', 'time', 'to', 'type', 'u', 'v', 'value', 'vertex', 'w', 'walking', 'wall', 'water', 'x', 'y', '~']

@@ -1,0 +1,4 @@
+# file: /home/xnihil0zer0/AI-Data/Drizzlet/drizzlet/physiology/morphology.py
+# hypothesis_version: 6.151.9
+
+[-1.0, 0.0, 1e-12, 1e-09, 1e-08, 1e-06, 0.01, 0.2, 0.5, 1.0, 2.0, 12.0, 255.0, 109, 255, 'Abdomen', 'Head', 'Limb_', 'M', 'N', 'SkeletonDAG', 'Spine_', 'Tail', '_0', 'abdomen', 'attachment_profiles', 'bilateral', 'count', 'e', 'func_type', 'func_types', 'functional_type', 'functional_types', 'genome_id', 'get', 'has_abdomen', 'has_tail', 'height', 'hinge', 'joint', 'joint_type', 'k', 'length', 'limb_flags', 'limb_h', 'limb_height', 'limb_l', 'limb_len', 'limb_length', 'limb_m', 'limb_mass', 'limb_profiles', 'limb_segment_count', 'limb_types', 'limb_w', 'limb_width', 'mass', 'mode', 'num_limbs', 'prehensile', 'radial', 'radial_count', 'radial_limbs', 'segment_count', 'sensory', 'spherical', 'spine_segment_count', 'stance', 'structure', 'structure_parameters', 'structure_params', 'symmetry', 'symmetry_mode', 'tail', 'width', 'x', 'y']

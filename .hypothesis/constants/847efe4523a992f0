@@ -1,0 +1,4 @@
+# file: /home/xnihil0zer0/AI-Data/Drizzlet/drizzlet/physics/rigidbody.py
+# hypothesis_version: 6.151.9
+
+[0.0, 0.5, 1.0, 2.0, 'center', 'container', 'distance', 'inf', 'normal', 'plane', 'point', 'radius']

@@ -1,0 +1,4 @@
+# file: /home/xnihil0zer0/AI-Data/Drizzlet/drizzlet/world/serialization.py
+# hypothesis_version: 6.151.9
+
+[b'DRZLT02', 1024, 32768, 65535, 65536, '<7siiI', '<B', '<BB', '<BBBBBB', '<HH', '__len__', 'chunk_x', 'chunk_y', 'dtype', 'float32', 'float64', 'gas_grid', 'int', 'int16', 'int32', 'int64', 'int8', 'shape', 'temp_grid', 'tile_grid', 'tolist', 'uint16', 'uint32', 'uint64', 'uint8']
